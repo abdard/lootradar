@@ -47,7 +47,7 @@ export function GameDetailModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#111315]/65 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#111315]/70 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
     >
@@ -67,7 +67,7 @@ export function GameDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-3 right-3 inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl bg-black/60 text-white hover:bg-black/80"
+            className="absolute top-3 right-3 inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl bg-black/65 text-white hover:bg-black/85"
             aria-label="Tutup detail game"
           >
             <X className="h-5 w-5" />
@@ -81,7 +81,8 @@ export function GameDetailModal({
               {deal.metacriticScore > 0 && <span>Metacritic {deal.metacriticScore}/100</span>}
               {deal.steamRatingPercent > 0 && (
                 <span>
-                  · Steam {deal.steamRatingPercent}% {deal.steamRatingText && `(${deal.steamRatingText})`}
+                  · Steam {deal.steamRatingPercent}%{" "}
+                  {deal.steamRatingText && `(${deal.steamRatingText})`}
                 </span>
               )}
             </div>
@@ -91,8 +92,8 @@ export function GameDetailModal({
         {/* Content */}
         <div className="p-5 space-y-4">
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-xs font-semibold text-[#111315]/60">
-              <Loader2 className="h-4 w-4 animate-spin text-[#65A30D]" />
+            <div className="flex items-center justify-center gap-2 py-10 text-xs font-semibold text-[var(--muted)]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#84CC16]" />
               Membandingkan harga lintas toko & riwayat termurah...
             </div>
           ) : (
@@ -103,13 +104,13 @@ export function GameDetailModal({
                   className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-xs ${
                     atHistLow
                       ? "border-[#84CC16] bg-[#ECFCCB] text-[#365314]"
-                      : "border-[#111315]/12 bg-[#F7F6F2] text-[#111315]"
+                      : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]"
                   }`}
                 >
                   {atHistLow ? (
                     <Flame className="mt-0.5 h-4 w-4 shrink-0 text-[#4D7C0F]" />
                   ) : (
-                    <TrendingDown className="mt-0.5 h-4 w-4 shrink-0 text-[#111315]/60" />
+                    <TrendingDown className="mt-0.5 h-4 w-4 shrink-0 text-[var(--muted)]" />
                   )}
                   <div>
                     <p className="font-bold">
@@ -122,33 +123,37 @@ export function GameDetailModal({
                       <strong>
                         {formatPrice(detail.cheapestPriceEver, currency, usdToIdrRate, includeTax)}
                       </strong>
-                      {detail.cheapestPriceDate > 0 && ` (${formatUnixDate(detail.cheapestPriceDate)})`}
+                      {detail.cheapestPriceDate > 0 &&
+                        ` (${formatUnixDate(detail.cheapestPriceDate)})`}
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Multi-Store Price Comparison Table */}
+              {/* Multi-Store Price Comparison Table (Full Light & Dark Token Support) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#111315]/55">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
                     Perbandingan Harga Lintas Toko ({detail?.deals.length ?? 1})
                   </h3>
-                  <span className="font-mono-tech text-[11px] text-[#111315]/50">
+                  <span className="font-mono-tech text-[11px] text-[var(--muted)]">
                     Urut termurah
                   </span>
                 </div>
 
                 <div className="space-y-2">
-                  {(detail?.deals.length ? detail.deals : [
-                    {
-                      storeID: deal.storeID,
-                      dealID: deal.dealID,
-                      price: deal.salePrice,
-                      retailPrice: deal.normalPrice,
-                      savingsPercent: deal.savingsPercent,
-                    },
-                  ]).map((offer, idx) => {
+                  {(detail?.deals.length
+                    ? detail.deals
+                    : [
+                        {
+                          storeID: deal.storeID,
+                          dealID: deal.dealID,
+                          price: deal.salePrice,
+                          retailPrice: deal.normalPrice,
+                          savingsPercent: deal.savingsPercent,
+                        },
+                      ]
+                  ).map((offer, idx) => {
                     const st = stores.get(offer.storeID);
                     const isCheapest = idx === 0;
                     return (
@@ -156,8 +161,8 @@ export function GameDetailModal({
                         key={offer.dealID}
                         className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${
                           isCheapest
-                            ? "border-[#65A30D] bg-[#F7FEE7]"
-                            : "border-[#111315]/10 bg-white"
+                            ? "border-[#84CC16] bg-[#F7FEE7] text-[#111315] dark:bg-[#1A2E05]/60 dark:text-[#F3F4F6]"
+                            : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]"
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -166,7 +171,7 @@ export function GameDetailModal({
                           )}
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-bold text-[#111315]">
+                              <span className="truncate text-xs font-bold">
                                 {st?.storeName ?? `Store #${offer.storeID}`}
                               </span>
                               {isCheapest && (
@@ -176,7 +181,7 @@ export function GameDetailModal({
                               )}
                             </div>
                             {offer.savingsPercent > 0 && (
-                              <span className="font-mono-tech text-[10px] font-semibold text-[#4D7C0F]">
+                              <span className="font-mono-tech text-[10px] font-semibold text-[#65A30D]">
                                 Diskon -{offer.savingsPercent}%
                               </span>
                             )}
@@ -185,11 +190,11 @@ export function GameDetailModal({
 
                         <div className="flex items-center gap-2.5 shrink-0">
                           <div className="font-mono-tech text-right">
-                            <span className="block text-xs font-bold text-[#111315]">
+                            <span className="block text-xs font-bold">
                               {formatPrice(offer.price, currency, usdToIdrRate, includeTax)}
                             </span>
                             {offer.retailPrice > offer.price && (
-                              <span className="block text-[10px] text-[#111315]/50 line-through">
+                              <span className="block text-[10px] opacity-55 line-through">
                                 {formatPrice(offer.retailPrice, currency, usdToIdrRate, includeTax)}
                               </span>
                             )}
@@ -199,7 +204,7 @@ export function GameDetailModal({
                             href={getDealRedirectUrl(offer.dealID)}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-[#111315] px-3 text-xs font-bold text-white hover:bg-[#27272A]"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-[#84CC16] px-3 text-xs font-bold text-[#111315] hover:bg-[#A3E635]"
                           >
                             Beli
                             <ExternalLink className="h-3 w-3" />
@@ -215,14 +220,14 @@ export function GameDetailModal({
         </div>
 
         {/* Sticky Footer Action */}
-        <div className="sticky bottom-0 flex gap-2 border-t border-[#111315]/10 bg-white px-5 py-3">
+        <div className="sticky bottom-0 flex gap-2 border-t border-[var(--line)] bg-[var(--surface)] px-5 py-3">
           <button
             type="button"
             onClick={() => onToggleWishlist(deal)}
             className={`inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors active:scale-95 ${
               inWishlist
-                ? "bg-[#111315] text-[#ECFCCB]"
-                : "border border-[#111315]/15 bg-[#F7F6F2] text-[#111315] hover:bg-[#EAE8E1]"
+                ? "bg-[#84CC16] text-[#111315]"
+                : "border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)] hover:opacity-90"
             }`}
           >
             {inWishlist ? <Check className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}

@@ -6,9 +6,11 @@ import {
   ExternalLink,
   MessageCircle,
   Moon,
+  RefreshCw,
   RotateCcw,
   Search,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   Target,
@@ -28,6 +30,7 @@ import {
 } from "./lib/cheapshark";
 import {
   FALLBACK_USD_IDR,
+  PPN_MULTIPLIER,
   buildSmartBundle,
   fetchUsdToIdrRate,
   formatIdr,
@@ -95,9 +98,12 @@ export default function App() {
   const [reloadTick, setReloadTick] = useState(0);
 
   const [deals, setDeals] = useState<GameDeal[]>([]);
+  const [hasMorePages, setHasMorePages] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [refreshingWishlist, setRefreshingWishlist] = useState(false);
 
   const [wishlist, setWishlist] = useState<WishlistItem[]>(() => {
     try {
@@ -257,11 +263,12 @@ export default function App() {
     setLoading(true);
     setError(null);
 
+    const taxDivisor = includeTax ? PPN_MULTIPLIER : 1;
     const upperPrice =
       preset === "under50k"
-        ? Number((50000 / rateInfo.rate).toFixed(2))
+        ? Number((50000 / (rateInfo.rate * taxDivisor)).toFixed(2))
         : preset === "under100k"
-        ? Number((100000 / rateInfo.rate).toFixed(2))
+        ? Number((100000 / (rateInfo.rate * taxDivisor)).toFixed(2))
         : undefined;
 
     const effectiveSort: SortOption =
@@ -279,6 +286,7 @@ export default function App() {
     })
       .then((list) => {
         if (!active) return;
+        setHasMorePages(list.length >= 24);
         const filtered =
           preset === "bigDiscount" ? list.filter((d) => d.savingsPercent >= 75) : list;
         setDeals(filtered);
@@ -293,7 +301,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, preset, storeID, sortBy, pageNumber, rateInfo.rate, reloadTick]);
+  }, [debouncedQuery, preset, storeID, sortBy, pageNumber, rateInfo.rate, includeTax, reloadTick]);
 
   const wishlistIds = useMemo(() => new Set(wishlist.map((w) => w.gameID)), [wishlist]);
   const budgetSummary = useMemo(
@@ -385,6 +393,36 @@ export default function App() {
     setToast(`${smartBundle.items.length} game paket ditambahkan ke Wishlist!`);
   }
 
+  async function refreshWishlistPrices() {
+    if (wishlist.length === 0 || refreshingWishlist) return;
+    setRefreshingWishlist(true);
+    try {
+      const updated = await Promise.all(
+        wishlist.map(async (item) => {
+          try {
+            const detail = await fetchGameDetail(item.gameID);
+            const best = detail.deals[0];
+            if (!best) return item;
+            return {
+              ...item,
+              dealID: best.dealID,
+              storeID: best.storeID,
+              salePrice: best.price,
+              normalPrice: best.retailPrice,
+              savingsPercent: best.savingsPercent,
+            };
+          } catch {
+            return item;
+          }
+        })
+      );
+      setWishlist(updated);
+      setToast("Harga terbaru seluruh Wishlist berhasil diperbarui!");
+    } finally {
+      setRefreshingWishlist(false);
+    }
+  }
+
   const hasFilters =
     queryInput.trim() !== "" || preset !== "all" || storeID !== "" || sortBy !== "Deal Rating";
 
@@ -470,7 +508,7 @@ export default function App() {
               <span className="font-mono-tech">({wishlist.length})</span>
               {wishlist.length > 0 && (
                 <span className="font-mono-tech hidden text-[#ECFCCB] lg:inline">
-                  · {formatPrice(budgetSummary.totalSaleUsd, currency, rateInfo.rate, includeTax)}
+                  · {formatPrice(budgetSummary.totalSaleUsd, currency, rateInfo.rate, false)}
                 </span>
               )}
             </button>
@@ -478,17 +516,51 @@ export default function App() {
         </div>
       </header>
 
-      {/* Toast Notification */}
+      {/* Toast Notification (Positioned cleanly above Mobile Bottom Dock) */}
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#111315] px-4 py-2.5 text-xs font-semibold text-[#ECFCCB] shadow-lg">
+        <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#111315] px-4 py-2.5 text-xs font-semibold text-[#ECFCCB] shadow-lg sm:bottom-5">
           {toast}
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-7 space-y-5">
+      {/* Thumb-Friendly Mobile Bottom Dock (Solid surface, 0 blur lag) */}
+      <nav
+        aria-label="Navigasi cepat mobile"
+        className="fixed right-3 bottom-3 left-3 z-30 flex items-center justify-around gap-1.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-xl sm:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            setTimeout(() => searchInputRef.current?.focus(), 250);
+          }}
+          className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold text-[var(--ink)] active:scale-95"
+        >
+          <Search className="h-4 w-4 text-[var(--muted)]" />
+          Cari
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowBundleModal(true)}
+          className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#84CC16] px-2 text-xs font-bold text-[#111315] active:scale-95"
+        >
+          <Sparkles className="h-4 w-4" />
+          Paket
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowWishlistModal(true)}
+          className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#111315] px-2 text-xs font-bold text-[#ECFCCB] active:scale-95"
+        >
+          <Bookmark className="h-4 w-4 text-[#84CC16]" />
+          ({wishlist.length})
+        </button>
+      </nav>
+
+      <main className="mx-auto max-w-7xl px-4 pt-4 pb-24 sm:px-6 sm:py-7 space-y-4 sm:space-y-5">
         {/* Compact Command & Preset Filter Bar */}
-        <section className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 space-y-3">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <section className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3.5 sm:p-4 space-y-3">
+          <div className="flex items-center gap-2">
             <h1 className="sr-only">LOOTRADAR — Radar Diskon Game PC</h1>
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[var(--muted)]" />
@@ -497,7 +569,7 @@ export default function App() {
                 type="text"
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
-                placeholder="Cari judul game PC (mis. Elden Ring, Witcher, Hades)..."
+                placeholder="Cari game PC (Elden Ring, Witcher, Hades)..."
                 className="min-h-10 w-full rounded-xl border border-[var(--line)] bg-[var(--surface-2)] py-2 pr-9 pl-9 text-xs font-medium text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[#84CC16] focus:outline-none"
               />
               {queryInput ? (
@@ -516,7 +588,23 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            {/* Mobile Filter Drawer Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowMobileFilters((v) => !v)}
+              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold sm:hidden ${
+                showMobileFilters || storeID !== "" || sortBy !== "Deal Rating"
+                  ? "border-[#84CC16] bg-[#84CC16] text-[#111315]"
+                  : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]"
+              }`}
+              aria-label="Filter toko dan urutan"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Filter
+            </button>
+
+            {/* Desktop Controls */}
+            <div className="hidden items-center gap-2 sm:flex">
               <button
                 type="button"
                 onClick={() => setShowBundleModal(true)}
@@ -533,7 +621,7 @@ export default function App() {
                   setPageNumber(0);
                 }}
                 aria-label="Urutkan promo"
-                className="min-h-10 flex-1 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3 text-xs font-bold text-[var(--ink)] focus:border-[#84CC16] focus:outline-none sm:flex-none"
+                className="min-h-10 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3 text-xs font-bold text-[var(--ink)] focus:border-[#84CC16] focus:outline-none"
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -586,28 +674,65 @@ export default function App() {
             })}
           </div>
 
-          {/* Storefront Filter Strip */}
-          <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
-            {FEATURED_STORES.map((st) => {
-              const active = storeID === st.id;
-              return (
+          {/* Storefront & Sort Strip (Always visible on sm:, collapsible on mobile to keep deals above fold) */}
+          <div className={`${showMobileFilters ? "block" : "hidden"} space-y-2.5 border-t border-[var(--line)] pt-2.5 sm:block sm:border-t-0 sm:pt-0`}>
+            <div className="flex items-center gap-2 sm:hidden">
+              <select
+                value={sortBy}
+                onChange={(e) => {
+                  setSortBy(e.target.value as SortOption);
+                  setPageNumber(0);
+                }}
+                aria-label="Urutkan promo mobile"
+                className="min-h-9 flex-1 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3 text-xs font-bold text-[var(--ink)]"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {hasFilters && (
                 <button
-                  key={st.id || "all"}
                   type="button"
                   onClick={() => {
-                    setStoreID(st.id);
+                    setQueryInput("");
+                    setDebouncedQuery("");
+                    setPreset("all");
+                    setStoreID("");
+                    setSortBy("Deal Rating");
                     setPageNumber(0);
                   }}
-                  className={`min-h-8 shrink-0 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
-                    active
-                      ? "border-[#65A30D] bg-[#ECFCCB] text-[#365314]"
-                      : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
-                  }`}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[var(--line)] px-3 text-xs font-bold text-[var(--ink)]"
                 >
-                  {st.label}
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset
                 </button>
-              );
-            })}
+              )}
+            </div>
+
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+              {FEATURED_STORES.map((st) => {
+                const active = storeID === st.id;
+                return (
+                  <button
+                    key={st.id || "all"}
+                    type="button"
+                    onClick={() => {
+                      setStoreID(st.id);
+                      setPageNumber(0);
+                    }}
+                    className={`min-h-8 shrink-0 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? "border-[#65A30D] bg-[#ECFCCB] text-[#365314]"
+                        : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 
@@ -673,22 +798,22 @@ export default function App() {
                   setPageNumber((p) => Math.max(0, p - 1));
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
-                className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[#111315]/15 bg-white px-4 text-xs font-bold text-[#111315] hover:bg-[#F7F6F2] disabled:opacity-40"
+                className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 text-xs font-bold text-[var(--ink)] hover:bg-[var(--surface-2)] disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" />
                 Sebelumnya
               </button>
-              <span className="font-mono-tech text-xs font-bold text-[#111315]/70">
+              <span className="font-mono-tech text-xs font-bold text-[var(--muted)]">
                 Halaman {pageNumber + 1}
               </span>
               <button
                 type="button"
-                disabled={deals.length < 24}
+                disabled={!hasMorePages}
                 onClick={() => {
                   setPageNumber((p) => p + 1);
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
-                className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[#111315]/15 bg-white px-4 text-xs font-bold text-[#111315] hover:bg-[#F7F6F2] disabled:opacity-40"
+                className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 text-xs font-bold text-[var(--ink)] hover:bg-[var(--surface-2)] disabled:opacity-40"
               >
                 Berikutnya
                 <ChevronRight className="h-4 w-4" />
@@ -851,7 +976,7 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--line)] bg-[var(--surface)] p-6 text-[var(--ink)] shadow-2xl space-y-4 sm:rounded-2xl"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-lg font-bold">
                   Wishlist & Budget ({wishlist.length})
@@ -861,14 +986,28 @@ export default function App() {
                   {includeTax ? " (+PPN 11%)" : ""}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowWishlistModal(false)}
-                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--ink)]"
-                aria-label="Tutup Wishlist"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {wishlist.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={refreshingWishlist}
+                    onClick={refreshWishlistPrices}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-2.5 text-xs font-bold text-[var(--ink)] hover:border-[#84CC16] disabled:opacity-50"
+                    title="Cek ulang harga terbaru semua game di Wishlist"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${refreshingWishlist ? "animate-spin" : ""}`} />
+                    <span className="hidden sm:inline">Refresh Harga</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowWishlistModal(false)}
+                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--ink)]"
+                  aria-label="Tutup Wishlist"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             {wishlist.length === 0 ? (
