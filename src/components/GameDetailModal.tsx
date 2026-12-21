@@ -15,6 +15,7 @@ interface GameDetailModalProps {
   stores: Map<string, StoreInfo>;
   currency: CurrencyMode;
   usdToIdrRate: number;
+  includeTax: boolean;
   inWishlist: boolean;
   onToggleWishlist: (deal: GameDeal) => void;
   onClose: () => void;
@@ -35,6 +36,7 @@ export function GameDetailModal({
   stores,
   currency,
   usdToIdrRate,
+  includeTax,
   inWishlist,
   onToggleWishlist,
   onClose,
@@ -51,7 +53,7 @@ export function GameDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[#111315]/15 bg-white shadow-2xl sm:rounded-2xl"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] shadow-2xl sm:rounded-2xl"
       >
         {/* Hero Banner */}
         <div className="relative h-40 w-full overflow-hidden bg-[#111315]">
@@ -117,7 +119,9 @@ export function GameDetailModal({
                     </p>
                     <p className="font-mono-tech mt-0.5 text-[11px] opacity-85">
                       Rekor termurah:{" "}
-                      <strong>{formatPrice(detail.cheapestPriceEver, currency, usdToIdrRate)}</strong>
+                      <strong>
+                        {formatPrice(detail.cheapestPriceEver, currency, usdToIdrRate, includeTax)}
+                      </strong>
                       {detail.cheapestPriceDate > 0 && ` (${formatUnixDate(detail.cheapestPriceDate)})`}
                     </p>
                   </div>
@@ -182,11 +186,11 @@ export function GameDetailModal({
                         <div className="flex items-center gap-2.5 shrink-0">
                           <div className="font-mono-tech text-right">
                             <span className="block text-xs font-bold text-[#111315]">
-                              {formatPrice(offer.price, currency, usdToIdrRate)}
+                              {formatPrice(offer.price, currency, usdToIdrRate, includeTax)}
                             </span>
                             {offer.retailPrice > offer.price && (
-                              <span className="block text-[10px] text-[#111315]/45 line-through">
-                                {formatPrice(offer.retailPrice, currency, usdToIdrRate)}
+                              <span className="block text-[10px] text-[#111315]/50 line-through">
+                                {formatPrice(offer.retailPrice, currency, usdToIdrRate, includeTax)}
                               </span>
                             )}
                           </div>

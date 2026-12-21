@@ -4,9 +4,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  MessageCircle,
+  Moon,
   RotateCcw,
   Search,
   Share2,
+  Sparkles,
+  Sun,
+  Target,
   Trash2,
   X,
 } from "lucide-react";
@@ -23,10 +28,13 @@ import {
 } from "./lib/cheapshark";
 import {
   FALLBACK_USD_IDR,
+  buildSmartBundle,
   fetchUsdToIdrRate,
   formatIdr,
   formatPrice,
+  formatWishlistForWhatsApp,
   summarizeWishlistBudget,
+  usdToIdr,
   type CurrencyMode,
   type ExchangeRateInfo,
 } from "./lib/currency";
@@ -34,6 +42,13 @@ import { DealCard } from "./components/DealCard";
 import { GameDetailModal } from "./components/GameDetailModal";
 
 const WISHLIST_STORAGE_KEY = "lootradar_wishlist_v1";
+const THEME_STORAGE_KEY = "lootradar_theme_v1";
+
+interface WishlistItem extends GameDeal {
+  targetPriceIdr?: number;
+}
+
+const BUNDLE_BUDGET_PRESETS = [50000, 100000, 150000, 250000, 500000];
 
 type QuickPresetId = "all" | "under50k" | "under100k" | "bigDiscount" | "aaa" | "topRated";
 
@@ -62,6 +77,14 @@ export default function App() {
     isFallback: true,
   });
   const [currency, setCurrency] = useState<CurrencyMode>("IDR");
+  const [includeTax, setIncludeTax] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === "dark";
+    } catch {
+      return false;
+    }
+  });
 
   const [queryInput, setQueryInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -76,15 +99,18 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [wishlist, setWishlist] = useState<GameDeal[]>(() => {
+  const [wishlist, setWishlist] = useState<WishlistItem[]>(() => {
     try {
       const raw = localStorage.getItem(WISHLIST_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as GameDeal[]) : [];
+      return raw ? (JSON.parse(raw) as WishlistItem[]) : [];
     } catch {
       return [];
     }
   });
   const [showWishlistModal, setShowWishlistModal] = useState(false);
+
+  const [showBundleModal, setShowBundleModal] = useState(false);
+  const [bundleBudgetIdr, setBundleBudgetIdr] = useState(150000);
 
   const [activeDeal, setActiveDeal] = useState<GameDeal | null>(null);
   const [activeDetail, setActiveDetail] = useState<GameDetail | null>(null);
@@ -135,9 +161,19 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Sync Dark Obsidian Terminal mode on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, darkMode ? "dark" : "light");
+    } catch {
+      // Ignore storage error
+    }
+  }, [darkMode]);
+
   // Lock background scroll & Esc close when any modal is open
   useEffect(() => {
-    const anyModalOpen = Boolean(activeDeal || showWishlistModal);
+    const anyModalOpen = Boolean(activeDeal || showWishlistModal || showBundleModal);
     if (!anyModalOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -145,6 +181,7 @@ export default function App() {
       if (e.key === "Escape") {
         setActiveDeal(null);
         setShowWishlistModal(false);
+        setShowBundleModal(false);
       }
     };
     window.addEventListener("keydown", onEsc);
@@ -152,7 +189,7 @@ export default function App() {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onEsc);
     };
-  }, [activeDeal, showWishlistModal]);
+  }, [activeDeal, showWishlistModal, showBundleModal]);
 
   // Support ?wish=gameID1,gameID2 shared Wishlist links
   useEffect(() => {
@@ -260,8 +297,12 @@ export default function App() {
 
   const wishlistIds = useMemo(() => new Set(wishlist.map((w) => w.gameID)), [wishlist]);
   const budgetSummary = useMemo(
-    () => summarizeWishlistBudget(wishlist, rateInfo.rate),
-    [wishlist, rateInfo.rate]
+    () => summarizeWishlistBudget(wishlist, rateInfo.rate, includeTax),
+    [wishlist, rateInfo.rate, includeTax]
+  );
+  const smartBundle = useMemo(
+    () => buildSmartBundle(deals, bundleBudgetIdr, rateInfo.rate, includeTax, 4),
+    [deals, bundleBudgetIdr, rateInfo.rate, includeTax]
   );
 
   const toggleWishlist = useCallback((deal: GameDeal) => {
@@ -300,14 +341,58 @@ export default function App() {
     }
   }
 
+  async function copyWhatsAppWishlist() {
+    if (wishlist.length === 0) return;
+    const text = formatWishlistForWhatsApp(
+      wishlist.map((w) => ({
+        title: w.title,
+        salePrice: w.salePrice,
+        normalPrice: w.normalPrice,
+        savingsPercent: w.savingsPercent,
+        storeName: stores.get(w.storeID)?.storeName ?? "PC Store",
+      })),
+      rateInfo.rate,
+      includeTax
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+      setToast("Daftar Wishlist format WhatsApp disalin!");
+    } catch {
+      setToast("Gagal menyalin teks WhatsApp.");
+    }
+  }
+
+  function updateWishlistTarget(gameID: string, rawValue: string) {
+    const parsed = Number(rawValue.replace(/[^\d]/g, ""));
+    setWishlist((prev) =>
+      prev.map((item) =>
+        item.gameID === gameID
+          ? { ...item, targetPriceIdr: parsed > 0 ? parsed : undefined }
+          : item
+      )
+    );
+  }
+
+  function addBundleToWishlist() {
+    if (smartBundle.items.length === 0) return;
+    setWishlist((prev) => {
+      const existingIds = new Set(prev.map((i) => i.gameID));
+      const fresh = smartBundle.items.filter((i) => !existingIds.has(i.gameID));
+      return [...fresh, ...prev];
+    });
+    setShowBundleModal(false);
+    setShowWishlistModal(true);
+    setToast(`${smartBundle.items.length} game paket ditambahkan ke Wishlist!`);
+  }
+
   const hasFilters =
     queryInput.trim() !== "" || preset !== "all" || storeID !== "" || sortBy !== "Deal Rating";
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] text-[#111315]">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] transition-colors">
       {/* Obsidian Ink Swiss Price-Ticker Header */}
-      <header className="sticky top-0 z-30 border-b border-[#111315] bg-[#111315] text-white">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#111315] text-white">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-4 sm:h-16 sm:px-6">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
@@ -325,11 +410,26 @@ export default function App() {
                   }`}
                 />
                 1 USD = {formatIdr(rateInfo.rate)}
+                {includeTax ? " · +PPN 11%" : ""}
               </span>
             </div>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* +PPN 11% Toggle */}
+            <button
+              type="button"
+              onClick={() => setIncludeTax((v) => !v)}
+              className={`min-h-9 rounded-xl border px-2.5 font-mono-tech text-[11px] font-bold transition-colors active:scale-95 ${
+                includeTax
+                  ? "border-[#84CC16] bg-[#84CC16] text-[#111315]"
+                  : "border-white/15 bg-white/5 text-zinc-300 hover:text-white"
+              }`}
+              title="Tambahkan estimasi PPN 11% Indonesia ke semua harga"
+            >
+              +PPN 11%
+            </button>
+
             {/* Currency Switcher */}
             <div className="inline-flex rounded-xl border border-white/15 bg-white/5 p-0.5 text-xs font-bold">
               {(["IDR", "USD"] as const).map((mode) => (
@@ -337,7 +437,7 @@ export default function App() {
                   key={mode}
                   type="button"
                   onClick={() => setCurrency(mode)}
-                  className={`min-h-8 rounded-lg px-2.5 font-mono-tech transition-colors ${
+                  className={`min-h-8 rounded-lg px-2 font-mono-tech transition-colors ${
                     currency === mode
                       ? "bg-[#84CC16] text-[#111315]"
                       : "text-zinc-300 hover:text-white"
@@ -348,17 +448,29 @@ export default function App() {
               ))}
             </div>
 
+            {/* Dark Obsidian Terminal Toggle */}
+            <button
+              type="button"
+              onClick={() => setDarkMode((v) => !v)}
+              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-300 transition-colors hover:text-white"
+              aria-label={darkMode ? "Pindah ke Light Mode" : "Pindah ke Dark Terminal Mode"}
+              title={darkMode ? "Light Paper Mode" : "Dark Obsidian Terminal"}
+            >
+              {darkMode ? <Sun className="h-4 w-4 text-[#84CC16]" /> : <Moon className="h-4 w-4" />}
+            </button>
+
             {/* Wishlist + Budget Counter */}
             <button
               type="button"
               onClick={() => setShowWishlistModal(true)}
-              className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-bold text-white transition-colors active:scale-95 hover:bg-white/15"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 text-xs font-bold text-white transition-colors active:scale-95 hover:bg-white/15 sm:px-3"
             >
               <Bookmark className="h-3.5 w-3.5 text-[#84CC16]" />
-              <span>Wishlist ({wishlist.length})</span>
+              <span className="hidden sm:inline">Wishlist</span>
+              <span className="font-mono-tech">({wishlist.length})</span>
               {wishlist.length > 0 && (
-                <span className="font-mono-tech hidden text-[#ECFCCB] md:inline">
-                  · {formatPrice(budgetSummary.totalSaleUsd, currency, rateInfo.rate)}
+                <span className="font-mono-tech hidden text-[#ECFCCB] lg:inline">
+                  · {formatPrice(budgetSummary.totalSaleUsd, currency, rateInfo.rate, includeTax)}
                 </span>
               )}
             </button>
@@ -375,36 +487,45 @@ export default function App() {
 
       <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-7 space-y-5">
         {/* Compact Command & Preset Filter Bar */}
-        <section className="rounded-2xl border border-[#111315]/12 bg-white p-4 space-y-3">
+        <section className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 space-y-3">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <h1 className="sr-only">LOOTRADAR — Radar Diskon Game PC</h1>
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#111315]/40" />
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[var(--muted)]" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
                 placeholder="Cari judul game PC (mis. Elden Ring, Witcher, Hades)..."
-                className="min-h-10 w-full rounded-xl border border-[#111315]/15 bg-[#F7F6F2] py-2 pr-9 pl-9 text-xs font-medium text-[#111315] placeholder:text-[#111315]/45 focus:border-[#111315] focus:bg-white focus:outline-none"
+                className="min-h-10 w-full rounded-xl border border-[var(--line)] bg-[var(--surface-2)] py-2 pr-9 pl-9 text-xs font-medium text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[#84CC16] focus:outline-none"
               />
               {queryInput ? (
                 <button
                   type="button"
                   onClick={() => setQueryInput("")}
-                  className="absolute top-2.5 right-2.5 text-[#111315]/45 hover:text-[#111315]"
+                  className="absolute top-2.5 right-2.5 text-[var(--muted)] hover:text-[var(--ink)]"
                   aria-label="Hapus pencarian"
                 >
                   <X className="h-4 w-4" />
                 </button>
               ) : (
-                <kbd className="font-mono-tech pointer-events-none absolute top-2.5 right-2.5 hidden rounded border border-[#111315]/15 bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#111315]/45 sm:inline-block">
+                <kbd className="font-mono-tech pointer-events-none absolute top-2.5 right-2.5 hidden rounded border border-[var(--line)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--muted)] sm:inline-block">
                   /
                 </kbd>
               )}
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBundleModal(true)}
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#84CC16] px-3 text-xs font-bold text-[#111315] transition-colors active:scale-95 hover:bg-[#A3E635]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Paket Budget
+              </button>
+
               <select
                 value={sortBy}
                 onChange={(e) => {
@@ -412,7 +533,7 @@ export default function App() {
                   setPageNumber(0);
                 }}
                 aria-label="Urutkan promo"
-                className="min-h-10 flex-1 rounded-xl border border-[#111315]/15 bg-[#F7F6F2] px-3 text-xs font-bold text-[#111315] focus:border-[#111315] focus:bg-white focus:outline-none sm:flex-none"
+                className="min-h-10 flex-1 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3 text-xs font-bold text-[var(--ink)] focus:border-[#84CC16] focus:outline-none sm:flex-none"
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -432,7 +553,7 @@ export default function App() {
                     setSortBy("Deal Rating");
                     setPageNumber(0);
                   }}
-                  className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[#111315]/15 bg-white px-3 text-xs font-bold text-[#111315] hover:bg-[#F7F6F2]"
+                  className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--ink)] hover:bg-[var(--surface-2)]"
                   title="Reset filter"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -455,8 +576,8 @@ export default function App() {
                   }}
                   className={`min-h-9 shrink-0 rounded-xl border px-3 text-xs font-bold transition-colors active:scale-95 ${
                     active
-                      ? "border-[#111315] bg-[#111315] text-[#ECFCCB]"
-                      : "border-[#111315]/12 bg-[#F7F6F2] text-[#111315]/80 hover:border-[#111315]/35"
+                      ? "border-[#84CC16] bg-[#111315] text-[#ECFCCB] dark:bg-[#84CC16] dark:text-[#111315]"
+                      : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)] hover:border-[#84CC16]"
                   }`}
                 >
                   {item.label}
@@ -480,7 +601,7 @@ export default function App() {
                   className={`min-h-8 shrink-0 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
                     active
                       ? "border-[#65A30D] bg-[#ECFCCB] text-[#365314]"
-                      : "border-[#111315]/10 bg-white text-[#111315]/70 hover:bg-[#F7F6F2]"
+                      : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
                   }`}
                 >
                   {st.label}
@@ -535,6 +656,7 @@ export default function App() {
                   store={stores.get(deal.storeID)}
                   currency={currency}
                   usdToIdrRate={rateInfo.rate}
+                  includeTax={includeTax}
                   inWishlist={wishlistIds.has(deal.gameID)}
                   onInspect={handleInspect}
                   onToggleWishlist={toggleWishlist}
@@ -585,37 +707,164 @@ export default function App() {
           stores={stores}
           currency={currency}
           usdToIdrRate={rateInfo.rate}
+          includeTax={includeTax}
           inWishlist={wishlistIds.has(activeDeal.gameID)}
           onToggleWishlist={toggleWishlist}
           onClose={() => setActiveDeal(null)}
         />
       )}
 
-      {/* Wishlist & Budget Planner Modal */}
-      {showWishlistModal && (
+      {/* Smart Bundle Builder Modal ("Punya Budget Rp X?") */}
+      {showBundleModal && (
         <div
-          onClick={() => setShowWishlistModal(false)}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#111315]/65 sm:items-center sm:p-4"
+          onClick={() => setShowBundleModal(false)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#111315]/70 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[#111315]/15 bg-white p-6 shadow-2xl space-y-4 sm:rounded-2xl"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--line)] bg-[var(--surface)] p-6 text-[var(--ink)] shadow-2xl space-y-4 sm:rounded-2xl"
           >
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-display text-lg font-bold text-[#111315]">
+                <h2 className="font-display text-lg font-bold">
+                  Smart Bundle Builder
+                </h2>
+                <p className="text-xs text-[var(--muted)]">
+                  Masukkan budget Rupiahmu — sistem pilih paket game rating terbaik yang pas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBundleModal(false)}
+                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--ink)]"
+                aria-label="Tutup Paket Budget"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Budget Preset Chips + Custom Input */}
+            <div className="space-y-2">
+              <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5">
+                {BUNDLE_BUDGET_PRESETS.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setBundleBudgetIdr(amt)}
+                    className={`min-h-9 shrink-0 rounded-xl border px-3 font-mono-tech text-xs font-bold transition-colors ${
+                      bundleBudgetIdr === amt
+                        ? "border-[#84CC16] bg-[#84CC16] text-[#111315]"
+                        : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]"
+                    }`}
+                  >
+                    {formatIdr(amt)}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2 text-xs">
+                <span className="font-mono-tech font-bold text-[var(--muted)]">Rp</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={10000}
+                  step={10000}
+                  value={bundleBudgetIdr}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setBundleBudgetIdr(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full bg-transparent font-mono-tech font-bold text-[var(--ink)] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            {smartBundle.items.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-[var(--line)] p-6 text-center text-xs text-[var(--muted)]">
+                Belum ada kombinasi game dari daftar promo saat ini yang muat di budget {formatIdr(bundleBudgetIdr)}. Coba naikkan budget atau ganti filter.
+              </p>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  {smartBundle.items.map((g) => (
+                    <div
+                      key={g.gameID}
+                      className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={g.thumb}
+                          alt={g.title}
+                          className="h-11 w-16 shrink-0 rounded-lg object-cover bg-[#111315]"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-display truncate text-xs font-bold text-[var(--ink)]">
+                            {g.title}
+                          </p>
+                          <p className="font-mono-tech text-[11px] text-[var(--muted)]">
+                            {stores.get(g.storeID)?.storeName ?? "PC Store"}
+                            {g.metacriticScore > 0 ? ` · MC ${g.metacriticScore}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono-tech shrink-0 text-xs font-bold text-[#65A30D]">
+                        {formatPrice(g.salePrice, "IDR", rateInfo.rate, includeTax)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-[#84CC16] bg-[#F7FEE7] px-4 py-3 font-mono-tech text-xs text-[#111315]">
+                  <div>
+                    <span className="block font-sans text-[11px] text-[#365314]">Total Paket ({smartBundle.items.length} Game)</span>
+                    <strong className="text-base">{formatIdr(smartBundle.totalIdr)}</strong>
+                  </div>
+                  <div className="text-right">
+                    <span className="block font-sans text-[11px] text-[#365314]">Sisa Budget</span>
+                    <strong className="text-sm text-[#4D7C0F]">{formatIdr(smartBundle.remainingIdr)}</strong>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={addBundleToWishlist}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#84CC16] text-xs font-bold text-[#111315] active:scale-95 hover:bg-[#A3E635]"
+                >
+                  <Bookmark className="h-4 w-4" />
+                  Masukkan Paket ke Wishlist
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Wishlist & Budget Planner Modal */}
+      {showWishlistModal && (
+        <div
+          onClick={() => setShowWishlistModal(false)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#111315]/70 sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--line)] bg-[var(--surface)] p-6 text-[var(--ink)] shadow-2xl space-y-4 sm:rounded-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold">
                   Wishlist & Budget ({wishlist.length})
                 </h2>
-                <p className="font-mono-tech text-xs text-[#111315]/60">
-                  Kurs aktif: 1 USD = {formatIdr(rateInfo.rate)}
+                <p className="font-mono-tech text-xs text-[var(--muted)]">
+                  Kurs: 1 USD = {formatIdr(rateInfo.rate)}
+                  {includeTax ? " (+PPN 11%)" : ""}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowWishlistModal(false)}
-                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl bg-[#F7F6F2] text-[#111315] hover:bg-[#EAE8E1]"
+                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--ink)]"
                 aria-label="Tutup Wishlist"
               >
                 <X className="h-5 w-5" />
@@ -623,91 +872,138 @@ export default function App() {
             </div>
 
             {wishlist.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#111315]/20 p-8 text-center text-xs text-[#111315]/60">
+              <p className="rounded-xl border border-dashed border-[var(--line)] p-8 text-center text-xs text-[var(--muted)]">
                 Belum ada game di Wishlist. Klik tombol <strong>Wishlist</strong> di kartu promo untuk menghitung total budget belanjamu.
               </p>
             ) : (
               <>
                 {/* Budget Summary Card */}
-                <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-[#84CC16] bg-[#F7FEE7] p-4 font-mono-tech">
+                <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-[#84CC16] bg-[#F7FEE7] p-4 font-mono-tech text-[#111315]">
                   <div>
-                    <p className="font-sans text-[11px] font-semibold text-[#365314]/75">
+                    <p className="font-sans text-[11px] font-semibold text-[#365314]/80">
                       Total Estimasi Budget
                     </p>
-                    <p className="mt-0.5 text-lg font-bold text-[#111315]">
-                      {formatPrice(budgetSummary.totalSaleUsd, currency, rateInfo.rate)}
+                    <p className="mt-0.5 text-lg font-bold">
+                      {formatPrice(budgetSummary.totalSaleUsd, currency, rateInfo.rate, false)}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="font-sans text-[11px] font-semibold text-[#365314]/75">
+                    <p className="font-sans text-[11px] font-semibold text-[#365314]/80">
                       Total Hemat Diskon
                     </p>
                     <p className="mt-0.5 text-lg font-bold text-[#4D7C0F]">
-                      {formatPrice(budgetSummary.totalSavingsUsd, currency, rateInfo.rate)}
+                      {formatPrice(budgetSummary.totalSavingsUsd, currency, rateInfo.rate, false)}
                     </p>
                   </div>
                 </div>
 
-                {/* Wishlist Items */}
-                <div className="space-y-2">
-                  {wishlist.map((item) => (
-                    <div
-                      key={item.gameID}
-                      className="flex items-center justify-between gap-2.5 rounded-xl border border-[#111315]/10 bg-[#F7F6F2] p-2.5"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={item.thumb}
-                          alt={item.title}
-                          className="h-11 w-16 shrink-0 rounded-lg object-cover bg-[#111315]"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-display truncate text-xs font-bold text-[#111315]">
-                            {item.title}
-                          </p>
-                          <p className="font-mono-tech text-xs font-bold text-[#4D7C0F]">
-                            {formatPrice(item.salePrice, currency, rateInfo.rate)}
-                            {item.savingsPercent > 0 && (
-                              <span className="ml-1.5 text-[10px] text-[#111315]/50">
-                                (-{item.savingsPercent}%)
-                              </span>
-                            )}
-                          </p>
+                {/* Wishlist Items with Personal Target Price */}
+                <div className="space-y-2.5">
+                  {wishlist.map((item) => {
+                    const currentIdr = usdToIdr(item.salePrice, rateInfo.rate, includeTax);
+                    const hitTarget =
+                      typeof item.targetPriceIdr === "number" &&
+                      item.targetPriceIdr > 0 &&
+                      currentIdr <= item.targetPriceIdr;
+
+                    return (
+                      <div
+                        key={item.gameID}
+                        className={`rounded-xl border p-3 space-y-2 ${
+                          hitTarget
+                            ? "border-[#84CC16] bg-[#F7FEE7]/70 dark:bg-[#1a2e05]/40"
+                            : "border-[var(--line)] bg-[var(--surface-2)]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <img
+                              src={item.thumb}
+                              alt={item.title}
+                              className="h-11 w-16 shrink-0 rounded-lg object-cover bg-[#111315]"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <p className="font-display truncate text-xs font-bold text-[var(--ink)]">
+                                  {item.title}
+                                </p>
+                                {hitTarget && (
+                                  <span className="shrink-0 rounded bg-[#84CC16] px-1.5 py-0.5 text-[9px] font-bold text-[#111315]">
+                                    Masuk Target!
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-mono-tech text-xs font-bold text-[#65A30D]">
+                                {formatPrice(item.salePrice, currency, rateInfo.rate, includeTax)}
+                                {item.savingsPercent > 0 && (
+                                  <span className="ml-1.5 text-[10px] text-[var(--muted)]">
+                                    (-{item.savingsPercent}%)
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <a
+                              href={getDealRedirectUrl(item.dealID)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[#111315] px-2.5 text-[11px] font-bold text-white hover:bg-[#27272A]"
+                            >
+                              Beli
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => toggleWishlist(item)}
+                              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-red-500"
+                              aria-label={`Hapus ${item.title}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Personal Target Price Input */}
+                        <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-[11px]">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[var(--muted)]">
+                            <Target className="h-3 w-3 text-[#65A30D]" />
+                            Target Harga (Rp):
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            placeholder="mis. 75000"
+                            value={item.targetPriceIdr ?? ""}
+                            onChange={(e) => updateWishlistTarget(item.gameID, e.target.value)}
+                            className="w-28 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-1 text-right font-mono-tech text-[11px] font-bold text-[var(--ink)] focus:border-[#84CC16] focus:outline-none"
+                          />
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <a
-                          href={getDealRedirectUrl(item.dealID)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[#111315] px-2.5 text-[11px] font-bold text-white hover:bg-[#27272A]"
-                        >
-                          Beli
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => toggleWishlist(item)}
-                          className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[#111315]/12 bg-white text-[#111315]/50 hover:text-red-600"
-                          aria-label={`Hapus ${item.title}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
-                {/* Share Wishlist URL */}
-                <button
-                  type="button"
-                  onClick={shareWishlistUrl}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#111315] text-xs font-bold text-[#ECFCCB] transition-all active:scale-95 hover:bg-[#27272A]"
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                  Share Link Wishlist ({wishlist.length} Game)
-                </button>
+                {/* Export Actions: WhatsApp Copy + Share Link */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={copyWhatsAppWishlist}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#84CC16] px-3 text-xs font-bold text-[#111315] active:scale-95 hover:bg-[#A3E635]"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    Copy Format WA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={shareWishlistUrl}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3 text-xs font-bold text-[var(--ink)] active:scale-95"
+                  >
+                    <Share2 className="h-3.5 w-3.5 text-[#65A30D]" />
+                    Share Link Wishlist
+                  </button>
+                </div>
               </>
             )}
           </div>

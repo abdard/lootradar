@@ -12,6 +12,7 @@ interface DealCardProps {
   store: StoreInfo | undefined;
   currency: CurrencyMode;
   usdToIdrRate: number;
+  includeTax: boolean;
   inWishlist: boolean;
   onInspect: (deal: GameDeal) => void;
   onToggleWishlist: (deal: GameDeal) => void;
@@ -22,6 +23,7 @@ export const DealCard = memo(function DealCard({
   store,
   currency,
   usdToIdrRate,
+  includeTax,
   inWishlist,
   onInspect,
   onToggleWishlist,
@@ -29,7 +31,7 @@ export const DealCard = memo(function DealCard({
   const storeName = store?.storeName ?? "PC Store";
 
   return (
-    <article className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[#111315]/12 bg-white transition-colors hover:border-[#111315]/35">
+    <article className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] transition-colors hover:border-[#84CC16]">
       <div>
         {/* Thumbnail Header */}
         <button
@@ -94,7 +96,7 @@ export const DealCard = memo(function DealCard({
             className="block w-full text-left focus:outline-none"
           >
             <h2
-              className="font-display line-clamp-1 text-sm font-bold text-[#111315] group-hover:text-[#4D7C0F]"
+              className="font-display line-clamp-1 text-sm font-bold text-[var(--ink)] group-hover:text-[#65A30D]"
               title={deal.title}
             >
               {deal.title}
@@ -103,12 +105,12 @@ export const DealCard = memo(function DealCard({
 
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <div className="font-mono-tech">
-              <span className="block text-base font-bold text-[#111315]">
-                {formatPrice(deal.salePrice, currency, usdToIdrRate)}
+              <span className="block text-base font-bold text-[var(--ink)]">
+                {formatPrice(deal.salePrice, currency, usdToIdrRate, includeTax)}
               </span>
               {deal.normalPrice > deal.salePrice && (
-                <span className="text-[11px] text-[#111315]/45 line-through">
-                  {formatPrice(deal.normalPrice, currency, usdToIdrRate)}
+                <span className="text-[11px] text-[var(--muted)] line-through">
+                  {formatPrice(deal.normalPrice, currency, usdToIdrRate, includeTax)}
                 </span>
               )}
             </div>
@@ -117,7 +119,7 @@ export const DealCard = memo(function DealCard({
               href={getDealRedirectUrl(deal.dealID)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#111315]/15 bg-[#F7F6F2] px-2.5 text-[11px] font-bold text-[#111315] transition-colors hover:border-[#111315] hover:bg-[#111315] hover:text-white"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-2.5 text-[11px] font-bold text-[var(--ink)] transition-colors hover:border-[#84CC16] hover:bg-[#84CC16] hover:text-[#111315]"
               title={`Buka di ${storeName}`}
             >
               Beli
@@ -128,11 +130,11 @@ export const DealCard = memo(function DealCard({
       </div>
 
       {/* Bottom Action Rail */}
-      <div className="grid grid-cols-2 gap-1.5 border-t border-[#111315]/8 px-3.5 py-2.5">
+      <div className="grid grid-cols-2 gap-1.5 border-t border-[var(--line)] px-3.5 py-2.5">
         <button
           type="button"
           onClick={() => onInspect(deal)}
-          className="inline-flex min-h-9 items-center justify-center gap-1 rounded-xl bg-[#F7F6F2] px-2 text-xs font-bold text-[#111315] transition-colors active:scale-95 hover:bg-[#EAE8E1]"
+          className="inline-flex min-h-9 items-center justify-center gap-1 rounded-xl bg-[var(--surface-2)] px-2 text-xs font-bold text-[var(--ink)] transition-colors active:scale-95 hover:opacity-85"
         >
           <Scale className="h-3.5 w-3.5" />
           Cek Toko
@@ -142,8 +144,8 @@ export const DealCard = memo(function DealCard({
           onClick={() => onToggleWishlist(deal)}
           className={`inline-flex min-h-9 items-center justify-center gap-1 rounded-xl px-2 text-xs font-bold transition-colors active:scale-95 ${
             inWishlist
-              ? "bg-[#111315] text-[#ECFCCB]"
-              : "border border-[#111315]/15 bg-white text-[#111315] hover:bg-[#F7F6F2]"
+              ? "bg-[#84CC16] text-[#111315]"
+              : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-2)]"
           }`}
         >
           {inWishlist ? <Check className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
